@@ -1,0 +1,408 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>iMessage Copilot Dashboard</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            background-color: #f5f5f7;
+            color: #1d1d1f;
+            line-height: 1.6;
+        }
+
+        .header {
+            background-color: #fff;
+            padding: 20px;
+            text-align: center;
+            box-shadow: 0 1px 3px rgba(0,0,0,0.1);
+            margin-bottom: 20px;
+            position: sticky;
+            top: 0;
+            z-index: 10;
+        }
+
+        .header h1 {
+            font-size: 28px;
+            font-weight: 600;
+            color: #1d1d1f;
+        }
+
+        .header p {
+            color: #86868b;
+            margin-top: 8px;
+        }
+
+        .container {
+            max-width: 1000px;
+            margin: 0 auto;
+            padding: 0 20px;
+        }
+
+        .loading {
+            text-align: center;
+            padding: 40px;
+            color: #86868b;
+        }
+
+        .error {
+            background-color: #ffebee;
+            color: #c62828;
+            padding: 16px;
+            border-radius: 8px;
+            margin-bottom: 20px;
+            border: 1px solid #ffcdd2;
+        }
+
+        .chat-list {
+            display: none;
+        }
+
+        .chat-card {
+            background: white;
+            border-radius: 10px;
+            padding: 16px;
+            margin-bottom: 12px;
+            box-shadow: 0 1px 2px rgba(0,0,0,0.06);
+            border: 1px solid #e5e5e7;
+        }
+
+        .contact-name {
+            font-size: 18px;
+            font-weight: 600;
+            color: #1d1d1f;
+            margin-bottom: 8px;
+        }
+
+        .last-message {
+            background-color: #f8f9fb;
+            padding: 12px;
+            border-radius: 8px;
+            border-left: 3px solid #007aff;
+            margin-bottom: 12px;
+        }
+
+        .last-message .sender {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            font-size: 12px;
+            color: #86868b;
+            margin-bottom: 4px;
+            text-transform: uppercase;
+        }
+
+        .last-message .text {
+            font-size: 14px;
+            color: #1d1d1f;
+            white-space: pre-wrap;
+        }
+
+        .draft-section {
+            display: flex;
+            gap: 12px;
+            align-items: center;
+            margin-bottom: 12px;
+        }
+
+        .draft-text {
+            flex: 1;
+            background-color: #e3f2fd;
+            padding: 12px;
+            border-radius: 8px;
+            font-size: 14px;
+            border: 1px solid #bbdefb;
+        }
+
+        .send-button {
+            background-color: #007aff;
+            color: white;
+            border: none;
+            padding: 10px 16px;
+            border-radius: 8px;
+            font-size: 14px;
+            font-weight: 500;
+            cursor: pointer;
+            transition: background-color 0.2s;
+        }
+
+        .send-button:hover {
+            background-color: #0056b3;
+        }
+
+        .send-button:disabled {
+            background-color: #8e8e93;
+            cursor: not-allowed;
+        }
+
+        .view-button {
+            background-color: #8e8e93;
+            margin-right: 8px;
+        }
+
+        .history {
+            margin-top: 12px;
+            background: #fafafa;
+            border: 1px solid #eee;
+            border-radius: 8px;
+            padding: 12px;
+            display: none;
+        }
+
+        .bubble {
+            max-width: 80%;
+            margin: 8px 0;
+            padding: 10px 12px;
+            border-radius: 12px;
+            font-size: 14px;
+            line-height: 1.35;
+            white-space: pre-wrap;
+        }
+
+        .bubble.me { 
+            background: #d1eaff; 
+            margin-left: auto; 
+            text-align: right;
+        }
+
+        .bubble.them { 
+            background: #eaeaea; 
+            margin-right: auto; 
+        }
+    </style>
+</head>
+<body>
+    <div class="header">
+        <h1>iMessage Copilot Dashboard <span style="font-size:14px;color:#8e8e93;font-weight:700;background:#e3f2fd;border:1px solid #bbdefb;border-radius:6px;padding:2px 6px;margin-left:8px;">BUILD <span id="appVersion">{{ app_version }}</span></span></h1>
+        <p>AI-generated drafts for your recent conversations</p>
+    </div>
+
+    <div class="container">
+        <div class="loading" id="loading">
+            <p>🤖 Loading your conversations...</p>
+        </div>
+
+        <div class="error" id="error" style="display: none;">
+            <p id="error-message"></p>
+        </div>
+
+        <div class="chat-list" id="chatList">
+            <!-- Chat cards will be populated here -->
+        </div>
+    </div>
+
+    <script>
+        const chatMap = new Map();
+
+        document.addEventListener('DOMContentLoaded', function() {
+            loadDashboard();
+        });
+
+        async function loadDashboard() {
+            const loading = document.getElementById('loading');
+            const error = document.getElementById('error');
+            const chatList = document.getElementById('chatList');
+
+            loading.style.display = 'block';
+            error.style.display = 'none';
+            chatList.style.display = 'none';
+
+            try {
+                const response = await fetch('/api/dashboard');
+                const data = await response.json();
+
+                if (data.success) {
+                    if (data.error) {
+                        const msg = formatDashboardError(data.error);
+                        showError(msg);
+                    }
+                    displayChats(data.chats || []);
+                } else {
+                    const msg = typeof data.error === 'object' ? formatDashboardError(data.error) : (data.error || 'Unknown error occurred');
+                    showError(msg);
+                }
+            } catch (err) {
+                showError('Failed to load dashboard: ' + err.message);
+            } finally {
+                loading.style.display = 'none';
+            }
+        }
+
+        async function displayChats(chats) {
+            const chatList = document.getElementById('chatList');
+            chatList.innerHTML = '';
+
+            if (chats.length === 0) {
+                chatList.innerHTML = '<div class="chat-card"><p>No recent conversations found.</p></div>';
+            } else {
+                for (const chat of chats) {
+                    chatMap.set(chat.chat_id, chat);
+                    const chatCard = createChatCard(chat);
+                    chatList.appendChild(chatCard);
+                    
+                    // Kick off async draft generation if pending
+                    if (chat.status === 'pending_draft') {
+                        requestDraft(chat.chat_id, chatCard);
+                    }
+                }
+            }
+
+            chatList.style.display = 'block';
+        }
+
+        function createChatCard(chat) {
+            const card = document.createElement('div');
+            card.className = 'chat-card';
+
+            card.innerHTML = `
+                <div class="contact-name">${escapeHtml(chat.display_name)}</div>
+                
+                <div class="last-message">
+                    <div class="sender">
+                        <span>${chat.last_message.is_from_me ? 'You' : 'Them'}</span>
+                        <span>${formatTimestamp(chat.last_message.timestamp)}</span>
+                    </div>
+                    <div class="text">${escapeHtml(chat.last_message.text)}</div>
+                </div>
+
+                <div class="draft-section">
+                    <div class="draft-text">${escapeHtml(chat.draft || 'Generating draft...')}</div>
+                    <button class="send-button" ${!chat.draft ? 'disabled' : ''} onclick="sendMessage('${escapeHtml(chat.chat_id)}', '${escapeHtml(chat.draft || '')}', this)">Send</button>
+                </div>
+
+                <div style="margin-top: 8px;">
+                    <button class="send-button view-button" onclick="toggleHistory('${escapeHtml(chat.chat_id)}', this)">View Conversation</button>
+                </div>
+
+                <div class="history"></div>
+            `;
+
+            return card;
+        }
+
+        function toggleHistory(chatId, btn) {
+            const card = btn.closest('.chat-card');
+            const historyEl = card.querySelector('.history');
+            
+            if (historyEl.style.display === 'none' || !historyEl.style.display) {
+                renderHistory(chatId, historyEl);
+                historyEl.style.display = 'block';
+                btn.textContent = 'Hide Conversation';
+            } else {
+                historyEl.style.display = 'none';
+                btn.textContent = 'View Conversation';
+            }
+        }
+
+        function renderHistory(chatId, container) {
+            const chat = chatMap.get(chatId);
+            if (!chat || !chat.history) return;
+            
+            container.innerHTML = '';
+            for (const msg of chat.history) {
+                const div = document.createElement('div');
+                div.className = 'bubble ' + (msg.is_from_me ? 'me' : 'them');
+                div.textContent = msg.text;
+                container.appendChild(div);
+            }
+        }
+
+        async function requestDraft(chatId, cardEl) {
+            try {
+                const res = await fetch('/api/draft', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ chat_id: chatId })
+                });
+                const data = await res.json();
+                if (data.success && data.status === 'draft_ready') {
+                    const textDiv = cardEl.querySelector('.draft-text');
+                    const btn = cardEl.querySelector('.send-button');
+                    if (textDiv) textDiv.textContent = data.draft;
+                    if (btn) btn.disabled = false;
+                }
+            } catch (e) {
+                // ignore silently
+            }
+        }
+
+        async function sendMessage(chatId, message, button) {
+            const originalText = button.textContent;
+            button.disabled = true;
+            button.textContent = 'Sending...';
+
+            try {
+                const response = await fetch('/api/send', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ chat_id: chatId, message: message })
+                });
+
+                const data = await response.json();
+                if (data.success) {
+                    button.textContent = 'Sent ✓';
+                    button.style.backgroundColor = '#34c759';
+                    setTimeout(() => loadDashboard(), 2000);
+                } else {
+                    button.textContent = originalText;
+                    button.disabled = false;
+                    showError(data.error || 'Failed to send message');
+                }
+            } catch (err) {
+                button.textContent = originalText;
+                button.disabled = false;
+                showError('Error sending message: ' + err.message);
+            }
+        }
+
+        function showError(message) {
+            const error = document.getElementById('error');
+            const errorMessage = document.getElementById('error-message');
+            errorMessage.textContent = message;
+            error.style.display = 'block';
+        }
+
+        function formatDashboardError(err) {
+            if (!err) return 'Messages database not accessible.';
+            if (typeof err === 'string') return err;
+            const parts = [];
+            if (err.message) parts.push(err.message);
+            if (err.executable) parts.push('Executable: ' + err.executable);
+            if (err.process_type) parts.push('Process: ' + err.process_type);
+            if (err.db_path) parts.push('DB: ' + err.db_path);
+            if (err.reason) parts.push('Reason: ' + err.reason);
+            return parts.join(' | ');
+        }
+
+        function escapeHtml(text) {
+            const div = document.createElement('div');
+            div.textContent = text;
+            return div.innerHTML;
+        }
+
+        function formatTimestamp(timestamp) {
+            if (!timestamp) return '';
+            const date = new Date(timestamp);
+            const now = new Date();
+            const diffMs = now - date;
+            const diffMins = Math.floor(diffMs / 60000);
+            const diffHours = Math.floor(diffMs / 3600000);
+            const diffDays = Math.floor(diffMs / 86400000);
+
+            if (diffMins < 1) return 'just now';
+            if (diffMins < 60) return `${diffMins}m ago`;
+            if (diffHours < 24) return `${diffHours}h ago`;
+            if (diffDays < 7) return `${diffDays}d ago`;
+            
+            return date.toLocaleDateString();
+        }
+    </script>
+</body>
+</html>
